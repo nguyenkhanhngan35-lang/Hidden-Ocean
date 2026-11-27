@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QR codes · Hidden Ocean</title>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;600&family=Madimi+One&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: "DM Sans", sans-serif; background: #fff; color: #140850; margin: 0; padding: 24px; }
+    .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; max-width: 900px; margin: 0 auto 24px; }
+    .bar input { flex: 1 1 320px; padding: 12px; border: 2px solid #254A80; border-radius: 12px; font: inherit; }
+    .bar button { padding: 12px 18px; border: 0; border-radius: 12px; background: #254A80; color: #fff; font: 600 15px "DM Sans"; cursor: pointer; }
+    p.help { max-width: 900px; margin: 0 auto 16px; color: #254A80; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 16px; max-width: 900px; margin: 0 auto; }
+    .card { border: 1px solid #ddd; border-radius: 14px; padding: 12px; text-align: center; break-inside: avoid; }
+    .card h3 { font-family: "Madimi One"; font-weight: 400; margin: 0 0 6px; font-size: 18px; }
+    .card img { width: 100%; image-rendering: pixelated; }
+    .card a { font-size: 12px; color: #4DADAC; word-break: break-all; }
+    @media print { .bar, p.help, .card a { display: none; } body { padding: 0; } }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <input id="base" placeholder="https://votre-site.netlify.app/">
+    <button id="go">Générer</button>
+    <button onclick="print()">Imprimer</button>
+  </div>
+  <p class="help">Collez l'adresse de votre site en ligne, puis cliquez sur « Générer ». Clic droit sur un QR code → « Enregistrer l'image » pour le placer sur la carte dans Figma.</p>
+  <div class="grid" id="grid"></div>
+
+  <script src="data.js?v=3"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+  <script>
+    const input = document.getElementById("base");
+    input.value = location.href.replace(/qr-codes\.html.*$/, "");
+    function render() {
+      let base = input.value.trim(); if (!base.endsWith("/")) base += "/";
+      const grid = document.getElementById("grid"); grid.innerHTML = "";
+      for (const a of ANIMALS) {
+        const url = base + "animal.html?id=" + a.id;
+        const q = qrcode(0, "M"); q.addData(url); q.make();
+        const div = document.createElement("div"); div.className = "card";
+        div.innerHTML = `<h3>${a.name}</h3><img alt="QR ${a.name}" src="${q.createDataURL(10, 2)}"><a href="${url}" target="_blank">${url}</a>`;
+        grid.appendChild(div);
+      }
+    }
+    document.getElementById("go").onclick = render;
+    render();
+  </script>
+</body>
+</html>

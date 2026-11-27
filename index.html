@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#140850">
+  <title>Hidden Ocean · Dive log</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=Inter:wght@400;700&family=Madimi+One&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=3">
+</head>
+<body data-zone="twilight">
+
+  <main class="home">
+    <img class="hero-logo" src="assets/logo-white.png" alt="Hidden Ocean">
+    <p class="tagline">Explore. Discover. Collect.</p>
+
+    <button class="btn" id="scanBtn">📷 Scan a creature card</button>
+    <p class="progress" id="progress"></p>
+
+    <div id="zones"></div>
+  </main>
+
+  <div class="scanner" id="scanner" role="dialog" aria-label="QR scanner">
+    <div id="reader"><video id="cam" playsinline muted autoplay></video><div class="guide"></div></div>
+    <p id="scanMsg">Bring the phone close so the QR code fills the square</p>
+    <label class="btn" id="photoBtn" style="flex:0 0 auto">📸 Take a photo of the card
+      <input type="file" id="photoInput" accept="image/*" capture="environment" hidden>
+    </label>
+    <button class="btn ghost" id="closeScan" style="flex:0 0 auto">Close</button>
+  </div>
+
+  <script src="data.js?v=3"></script>
+  <script src="app.js?v=3"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+  <script>
+    // ---- Carnet : grille par zone, animaux non découverts en silhouette
+    const counts = Logbook.counts();
+    const found = Object.keys(counts);
+    const scans = Logbook.total();
+    document.getElementById("progress").textContent =
+      `🐚 ${found.length} / ${ANIMALS.length} creatures discovered` +
+      (scans ? ` · ${scans} scan${scans > 1 ? "s" : ""}` : "");
+
+    const wrap = document.getElementById("zones");
+    for (const [key, z] of Object.entries(ZONES)) {
+      const list = ANIMALS.filter(a => a.zone === key);
+      const block = document.createElement("section");
+      block.className = "zone-block";
+      block.innerHTML = `<h2>${z.name} <span>${z.depth}</span></h2><div class="grid"></div>`;
+      const grid = block.querySelector(".grid");
+      for (const a of list) {
+        const ok = found.includes(a.id);
+        const el = document.createElement(ok ? "a" : "div");
+        el.className = "tile" + (ok ? "" : " locked");
+        if (ok) el.href = "animal.html?id=" + a.id + "&seen=1"; // ouvrir depuis le carnet ne compte pas
+        const n = counts[a.id] || 0;
+        el.innerHTML = `<img src="assets/animals/${a.id}.png" alt="">` +
+          (n > 1 ? `<span class="badge" aria-label="collected ${n} times">×${n}</span>` : "") +
+          `<div class="label">${ok ? a.name : "???"}</div>`;
+        grid.appendChild(el);
+      }
+      wrap.appendChild(block);
+    }
+
+    // ---- Scanner intégré (nécessite HTTPS)
+    //      Décodage en pleine résolution : les QR codes des cartes font ~1 cm.
+    //      1) BarcodeDetector (décodeur natif, Android/Chrome) si disponible
+    //      2) sinon jsQR, sur l'image entière puis sur des zones agrandies
+    const scanner = document.getElementById("scanner");
+    const scanMsg = document.getElementById("scanMsg");
+    const video = document.getElementById("cam");
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    let detector = null;
+    try { if ("BarcodeDetector" in window) detector = new BarcodeDetector({ formats: ["qr_code"] }); } catch (e) {}
+    let stream = null, loop = null, busy = false, frame = 0;
+
+    // Découpe une zone (x, y, w, h en fractions de l'image), la met à l'échelle et la décode
+    async function decodeRegion(src, W, H, [fx, fy, fw, fh], maxSide) {
+      const sx = fx * W, sy = fy * H, sw = fw * W, sh = fh * H;
+      const k = Math.min(1, maxSide / Math.max(sw, sh));
+      const w = Math.round(sw * k), h = Math.round(sh * k);
+      canvas.width = w; canvas.height = h;
+      ctx.drawImage(src, sx, sy, sw, sh, 0, 0, w, h);
+      if (detector) {
+        try { const r = await detector.detect(canvas); if (r.length) return r[0].rawValue; } catch (e) {}
+      }
+      const img = ctx.getImageData(0, 0, w, h);
+      const r = jsQR(img.data, w, h, { inversionAttempts: "attemptBoth" });
+      return r ? r.data : null;
+    }
+
+    // Zones essayées sur une photo : image entière, 4 quarts qui se chevauchent, centre
+    const PHOTO_REGIONS = [[0, 0, 1, 1],
+      [0, 0, .6, .6], [.4, 0, .6, .6], [0, .4, .6, .6], [.4, .4, .6, .6], [.2, .2, .6, .6]];
+    // puis une grille 3 × 3 de petites zones, presque en pleine résolution (QR pris de loin)
+    for (const y of [0, .3, .6]) for (const x of [0, .3, .6]) PHOTO_REGIONS.push([x, y, .4, .4]);
+
+    async function decodePhoto(img) {
+      const W = img.naturalWidth, H = img.naturalHeight;
+      for (const reg of PHOTO_REGIONS) {
+        const t = await decodeRegion(img, W, H, reg, 1600);
+        if (t) return t;
+        await new Promise(r => setTimeout(r, 0)); // laisse respirer l'interface
+      }
+      return null;
+    }
+
+    // Ouvre la fiche si le QR code est bien une carte Hidden Ocean
+    function handleCode(text) {
+      const m = text.match(/[?&]id=([\w-]+)/);
+      const a = m && ANIMALS.find(x => x.id === m[1]);
+      if (!a) { scanMsg.textContent = "This QR code is not a Hidden Ocean card."; return false; }
+      stopCamera();
+      location.href = "animal.html?id=" + a.id;
+      return true;
+    }
+
+    async function openScan() {
+      scanner.classList.add("open");
+      scanMsg.textContent = "Bring the phone close so the QR code fills the square";
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+        });
+        video.srcObject = stream;
+        await video.play();
+        // Zoom x2 si le téléphone le permet : on peut tenir la carte plus loin et garder la netteté
+        const track = stream.getVideoTracks()[0];
+        try {
+          const caps = track.getCapabilities ? track.getCapabilities() : {};
+          const adv = {};
+          if (caps.zoom) adv.zoom = Math.min(2, caps.zoom.max);
+          if (caps.focusMode && caps.focusMode.includes("continuous")) adv.focusMode = "continuous";
+          if (Object.keys(adv).length) await track.applyConstraints({ advanced: [adv] });
+        } catch (e) {}
+        loop = setInterval(scanFrame, 150);
+      } catch (e) {
+        const name = (e && e.name) || String(e);
+        scanMsg.textContent = /NotAllowed|Permission/i.test(name)
+          ? "Camera access was refused. Allow the camera for this site in your browser settings, or take a photo of the card below."
+          : "The live camera is not available here. Take a photo of the card below, or use your phone's camera app.";
+      }
+    }
+
+    // Une image sur deux : zone centrale en pleine résolution (petits QR), sinon image entière
+    async function scanFrame() {
+      if (busy || !video.videoWidth) return;
+      busy = true;
+      try {
+        const W = video.videoWidth, H = video.videoHeight;
+        const s = Math.min(W, H) * 0.6;
+        const centre = [(W - s) / 2 / W, (H - s) / 2 / H, s / W, s / H];
+        const reg = (frame++ % 2) ? [0, 0, 1, 1] : centre;
+        const t = await decodeRegion(video, W, H, reg, 1000);
+        if (t) handleCode(t);
+      } finally { busy = false; }
+    }
+
+    function stopCamera() {
+      clearInterval(loop); loop = null;
+      if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+      video.srcObject = null;
+    }
+
+    // Secours : photo prise avec l'appareil photo natif, décodée en pleine résolution
+    document.getElementById("photoInput").addEventListener("change", async ev => {
+      const file = ev.target.files[0]; ev.target.value = "";
+      if (!file) return;
+      stopCamera();
+      scanMsg.textContent = "Reading the photo…";
+      const url = URL.createObjectURL(file);
+      try {
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+        const t = await decodePhoto(img);
+        if (!t) scanMsg.textContent = "No QR code found on the photo. Fill the photo with the card, keep it sharp, and avoid reflections.";
+        else handleCode(t);
+      } catch (e) {
+        scanMsg.textContent = "This photo could not be read. Please try again.";
+      } finally { URL.revokeObjectURL(url); }
+    });
+
+    function closeScan() {
+      scanner.classList.remove("open");
+      stopCamera();
+    }
+    document.getElementById("scanBtn").onclick = openScan;
+    document.getElementById("closeScan").onclick = closeScan;
+    if (location.hash === "#scan") openScan();
+  </script>
+</body>
+</html>

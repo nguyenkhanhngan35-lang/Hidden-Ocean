@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#140850">
+  <title>Hidden Ocean</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=Inter:wght@400;700&family=Madimi+One&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=3">
+</head>
+<body data-zone="sunlight">
+
+  <header class="topbar">
+    <a href="index.html" aria-label="Back to home"><img class="logo" src="assets/logo-white.png" alt="Hidden Ocean"></a>
+    <button class="icon-btn" id="sound" aria-pressed="false" aria-label="Underwater sound">🔈</button>
+  </header>
+
+  <section class="scene" aria-hidden="true">
+    <div class="rays"></div>
+    <div class="particles" id="particles"></div>
+    <div class="creature" id="creature">
+      <div class="glow"></div>
+      <img id="pic" alt="">
+    </div>
+  </section>
+
+  <main class="sheet">
+    <span class="chip"><i></i><span id="zone"></span></span>
+    <h1 class="name" id="name"></h1>
+    <p class="collected" id="count" hidden></p>
+    <p class="lead" id="text"></p>
+
+    <div class="facts">
+      <div class="fact"><div class="ico">🌊</div><div><small>Depth</small><b id="depth"></b></div></div>
+      <div class="fact"><div class="ico">🍽️</div><div><small>Diet</small><b id="diet"></b></div></div>
+      <div class="fact star"><div class="ico">⭐</div><div><small>Fun fact</small><b id="fact"></b></div></div>
+    </div>
+
+    <div class="gauge" aria-label="Depth gauge">
+      <div class="gauge-bar"><div class="gauge-zone" id="gauge"></div></div>
+      <div class="gauge-legend"><span>0 m</span><span>5 500 m</span><span>11 000 m</span></div>
+    </div>
+
+    <div class="actions">
+      <a class="btn" href="index.html#scan">📷 Scan another card</a>
+      <a class="btn ghost" href="index.html">📖 My dive log</a>
+    </div>
+  </main>
+
+  <script src="data.js?v=3"></script>
+  <script src="app.js?v=3"></script>
+  <script>
+    // Le QR code pointe vers : animal.html?id=clownfish
+    const params = new URLSearchParams(location.search);
+    const id = params.get("id");
+    const a = ANIMALS.find(x => x.id === id) || ANIMALS[0];
+    const z = ZONES[a.zone];
+
+    document.title = a.name + " · Hidden Ocean";
+    document.body.dataset.zone = a.zone;
+    document.getElementById("pic").src = "assets/animals/" + a.id + ".png";
+    document.getElementById("pic").alt = a.name;
+    document.getElementById("name").textContent = a.name;
+    document.getElementById("text").textContent = a.text;
+    document.getElementById("zone").textContent = z.name;
+    document.getElementById("depth").textContent = z.depth;
+    document.getElementById("diet").textContent = a.diet;
+    document.getElementById("fact").textContent = a.fact;
+
+    const creature = document.getElementById("creature");
+    creature.classList.add("m-" + a.motion);
+    if (a.glow) creature.classList.add("has-glow");
+
+    const g = document.getElementById("gauge");
+    g.style.left = (z.min / 11000 * 100) + "%";
+    g.style.width = ((z.max - z.min) / 11000 * 100) + "%";
+
+    makeParticles(document.getElementById("particles"), a.zone);
+    bindSoundButton(document.getElementById("sound"), Math.min(1, z.max / 11000 * 1.4));
+
+    // Compteur : +1 seulement pour un vrai scan.
+    // Après comptage on ajoute "seen=1" à l'adresse : recharger la page
+    // ou venir du carnet de plongée ne compte pas une 2e fois.
+    let n = Logbook.count(a.id);
+    if (a.id === id && !params.has("seen")) {
+      n = Logbook.add(a.id);
+      params.set("seen", "1");
+      history.replaceState(null, "", "?" + params);
+      setTimeout(() => toast(n === 1 ? "✨ New creature added to your dive log!"
+                                     : `🔁 Found again! Collected ${n} times`), 1200);
+    }
+    const countEl = document.getElementById("count");
+    if (n) { countEl.textContent = `🐚 Collected ×${n}`; countEl.hidden = false; }
+  </script>
+</body>
+</html>
